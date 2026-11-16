@@ -13,6 +13,7 @@
 # limitations under the License.
 import logging
 import os
+import tempfile
 import time
 
 import torch
@@ -434,4 +435,5 @@ class vLLMOmniColocateWorkerExtension(CustomPipelineWorkerExtension):
             replica_entries = _split_visible_devices(replica_devices)
             if 0 <= local_rank < len(stage_entries) and stage_entries[local_rank] in replica_entries:
                 local_rank = replica_entries.index(stage_entries[local_rank])
-        return f"ipc:///tmp/rl-colocate-zmq-{job_id}-replica-{replica_rank}-rank-{local_rank}.sock"
+        sock = f"rl-colocate-zmq-{job_id}-replica-{replica_rank}-rank-{local_rank}.sock"
+        return f"ipc://{os.path.join(tempfile.gettempdir(), sock)}"

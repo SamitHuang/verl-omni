@@ -16,7 +16,8 @@ import asyncio
 import json
 import logging
 import os
-from dataclasses import asdict
+import tempfile
+from dataclasses import MISSING, asdict, fields, is_dataclass
 from typing import Any, Optional
 
 import ray
@@ -91,11 +92,25 @@ def _restore_raw_compilation_config(engine_args: dict, args: Any) -> None:
         engine_args["compilation_config"] = raw_compilation_config
 
 
+def _field_defaults(cls) -> dict:
+    """Declared field defaults of a dataclass, without constructing it (construction may resolve the model)."""
+    out = {}
+    for f in fields(cls):
+        if f.default is not MISSING:
+            value = f.default
+        elif f.default_factory is not MISSING:
+            value = f.default_factory()
+        else:
+            continue
+        out[f.name] = asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
+    return out
+
+
 def _drop_defaulted_engine_args(engine_args: dict) -> dict:
     """Keep only explicitly-set engine arguments, dropping upstream defaults."""
     global _ENGINE_ARGS_DEFAULTS
     if _ENGINE_ARGS_DEFAULTS is None:
-        defaults = asdict(OmniEngineArgs(model=""))
+        defaults = _field_defaults(OmniEngineArgs)
         defaults.update(asdict(OrchestratorArgs()))
         _ENGINE_ARGS_DEFAULTS = defaults
     defaults = _ENGINE_ARGS_DEFAULTS
@@ -594,7 +609,8 @@ class vLLMOmniServerAdapter(ServerAdapter):
         self._has_server = self.rollout_rank == 0
         local_rank = self.rollout_rank % local_world_size
         job_id = ray.get_runtime_context().get_job_id()
-        self.zmq_handle = f"ipc:///tmp/rl-colocate-zmq-{job_id}-replica-{self.replica_rank}-rank-{local_rank}.sock"
+        sock = f"rl-colocate-zmq-{job_id}-replica-{self.replica_rank}-rank-{local_rank}.sock"
+        self.zmq_handle = f"ipc://{os.path.join(tempfile.gettempdir(), sock)}"
 
 
 class vLLMOmniReplica(vLLMReplica):
